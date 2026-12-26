@@ -1,0 +1,39 @@
+# The whole test suite on a Mac of GitHub's. Push a commit to gate/<name> to have it tested:
+#     git push origin HEAD:refs/heads/gate/<name>
+name: Tests
+
+on:
+  push:
+    branches: ['gate/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - name: Avin and the libraries
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: |
+          brew install pkgconf cairo freetype libpng oniguruma sdl3
+          brew tap sysl-lang/tap
+          brew tap avin-lang/tap
+          brew trust sysl-lang/tap avin-lang/tap || true
+          brew install avin-lang/tap/avin
+          avin --version
+      - name: Format
+        run: avin fmt --check .
+      - name: Check
+        run: avin check .
+      - name: Test
+        run: avin test
