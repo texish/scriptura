@@ -5,8 +5,9 @@ import texish.{letter, readPaper}
 
 // What the command line asks for.
 data Request
-  // To show the document at `file`, on paper of this width and height in points where it does not say.
-  Show(file: string, paper: (real, real) = letter)
+  // To show the document at `file`, or a window to open one in, on paper of this width and height in points where a
+  // document does not say.
+  Show(file: Option[string], paper: (real, real) = letter)
   ShowHelp
   ShowVersion
 
@@ -49,16 +50,13 @@ readArguments(arguments: Vector[string]) -> Result[Request, Vector[string]]
                 Ok(size) -> paper = Some(size)
                 Err(problem) -> problems += problem
         _ -> problems += s"Unknown option $argument"
-  if file.isEmpty and problems.isEmpty then problems += "no document is named"
-  file match
-    Some(name) if problems.isEmpty -> Ok(Show(name, paper.getOrElse(letter)))
-    _ -> Err(problems.toVector)
+  if problems.isEmpty then Ok(Show(file, paper.getOrElse(letter))) else Err(problems.toVector)
 
 // What `--help` prints.
 val help: string = s"scriptura $version\n" + raw"""
-  Usage: scriptura [options] <file>
+  Usage: scriptura [options] [<file>]
 
-    <file>                   the texish document to show, typeset again whenever it, or a file it reads, is saved
+    <file>                   the texish document to show, typeset again whenever it, or a file it reads, is saved; without one, the window has a button to open one
     -p, --paper <name | WxH>
                              paper size, where the document does not say (default: letter)
     --help                   prints this usage text
@@ -73,6 +71,7 @@ val help: string = s"scriptura $version\n" + raw"""
     p, w                     fit the page, or its width, to the window
     +, -, 0                  larger, smaller, actual size; also with Cmd or Ctrl
     r                        typeset again
+    Cmd-O, or Ctrl-O         open another document; Cmd on a Mac
     f                        full screen
     q, Escape                close the window
   """

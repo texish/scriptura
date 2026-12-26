@@ -4,14 +4,15 @@ import avin.fs
 import avin.math
 
 // A window on a document, but for what is drawn in it: what is being read, whether the document is being typeset,
-// and what is wrong with it as it was last typeset. The pages are those of the last time it had no mistake.
-// The page and the mistake share the room `space`.
+// and what is wrong with it as it was last typeset. The pages are those of the last time it had no mistake. `notice` is
+// something else to be told. The page shares the room `space` with the mistake and the notice.
 data Session(
     file: string,
     space: Room,
     reader: Reader,
     working: bool = true,
     mistake: Option[string] = None,
+    notice: Option[string] = None,
 )
 
 object Session
@@ -31,22 +32,25 @@ impl Session
   failed(mistake: string) -> Session =
     (self with {working = false, mistake = Some(mistake)}).shared
 
+  // The same with something else to be told, or no longer.
+  noticed(notice: Option[string]) -> Session = (self with {notice = notice}).shared
+
   after(move: Move) -> Session = self with {reader = reader.after(move)}
 
   resized(space: Room) -> Session = (self with {space = space}).shared
 
-  // The mistake as it is shown, a line at a time; none where there is none. What would take more than half the room
-  // is left out at the end, and marked.
-  mistakeLines -> Vector[MistakeLine] = mistake match
-    Some(message) ->
-      val lines = linesOf(message, int(space.width / letterWidth))
-      val most = math.max(linesWithin(space.height / 2.0), 1)
-      if lines.length <= most then lines else lines.take(most - 1) :+ Said("…")
-    None -> []
+  // The notice and then the mistake as they are shown, a line at a time; none where there is neither. What would take
+  // more than half the room is left out at the end, and marked.
+  mistakeLines -> Vector[MistakeLine]
+    val lines = (notice.toVector ++ mistake.toVector).flatMap(message ->
+      linesOf(message, int(space.width / letterWidth)))
+    val most = math.max(linesWithin(space.height / 2.0), 1)
+    if lines.length <= most then lines else lines.take(most - 1) :+ Said("…")
 
-  // The page given the room that the mistake leaves it, which is never less than half.
+  // The page given the room that the notice and the mistake leave it, which is never less than half.
   private shared -> Session
-    val taken = if mistake.isEmpty then 0.0 else mistakeHeight(mistakeLines.length)
+    val told = mistake.isDefined or notice.isDefined
+    val taken = if told then mistakeHeight(mistakeLines.length) else 0.0
     val height = math.max(space.height - taken, space.height / 2.0)
     self with {reader = reader.resized(space with {height = height})}
 

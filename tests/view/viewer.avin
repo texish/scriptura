@@ -1,0 +1,188 @@
+module tests.view
+
+// Opening another document in the window, with a dialog that answers what a test has it answer, and at last with SDL's
+// own, which is told to use a kind of dialog that there is none of: it fails at once, and puts nothing on the screen.
+import avin.fs
+import avin.process.MacOS
+import avin.target
+import avin.threads.{Channel, sleep, spawn}
+import avin.time.{millis, seconds}
+import dev.avinlang.ui.{Cancelled, Chosen, DialogResult, Failed, stop}
+
+import scriptura.view.{
+  Drawn, Edition, Go, News, NextPage, OpenDocument, Ready, Room, Spot, Viewer, Working,
+  askForDocument, keepTypeset
+}
+
+@sysl("sh.sysl.sdl3.KMOD_GUI")
+private val CommandHeld: int
+
+// What a viewer has asked for: the documents to be kept typeset, each with the channel it was given, and the folders
+// that a dialog was to begin in, with what takes its result.
+private class Asked
+  val kept = Buffer[(string, int, Channel[unit])]()
+  val dialogs = Buffer[(Option[string], DialogResult -> unit)]()
+
+  viewer() -> Viewer = Viewer(
+    (name, number) ->
+      val again = Channel[unit]()
+      kept += (name, number, again)
+      again,
+    (folder, answer) -> dialogs += (folder, answer),
+  )
+
+  // Has the viewer ask for a document, and answers that.
+  answer(viewer: Viewer, result: DialogResult)
+    viewer.does(OpenDocument)
+    val (_, give) = dialogs.last
+    give(result)
+
+private val leaf: (real, real) = (100.0, 200.0)
+
+private ready(pages: int) -> News =
+  Ready(Edition(1, Vector.fill(pages, leaf), Channel[Vector[Spot]]()))
+
+@test("without a file there is no document, and one that is chosen is opened")
+fromNothing()
+  val asked = Asked()
+  val viewer = asked.viewer()
+  assertEq((viewer.title, viewer.session.isEmpty), ("Scriptura", true))
+  viewer.does(Go(NextPage))
+  asked.answer(viewer, Chosen(["/books/a.texish"]))
+  assertEq(asked.dialogs.toVector.map(_.0), [None], "there is no folder to begin in")
+  assertEq(asked.kept.toVector.map(one -> (one.0, one.1)), [("/books/a.texish", 1)])
+  assertEq(viewer.title, "a.texish – typesetting…")
+  viewer.hear(1, ready(2))
+  assertEq(viewer.title, "a.texish – page 1 of 2")
+  viewer.close()
+  assert(asked.kept(0).2.isClosed())
+
+@test("a document that is chosen takes the place of the one that is shown, from its first page")
+another()
+  val asked = Asked()
+  val viewer = asked.viewer()
+  viewer.fit(500, 700, 2.0)
+  viewer.open("/books/a.texish")
+  viewer.hear(1, ready(3))
+  viewer.does(Go(NextPage))
+  assertEq(viewer.title, "a.texish – page 2 of 3")
+  asked.answer(viewer, Chosen(["/other/b.script"]))
+  assertEq(asked.dialogs(0).0, Some("/books"), "the folder of the document that is open")
+  assert(asked.kept(0).2.isClosed(), "the first is kept typeset no longer")
+  assertEq((asked.kept(1).0, asked.kept(1).1), ("/other/b.script", 2))
+  assertEq(viewer.title, "b.script – typesetting…")
+  assertEq(viewer.session.get.space, Room(500.0, 656.0, 2.0))
+  viewer.hear(1, ready(3))
+  assertEq(viewer.title, "b.script – typesetting…", "what comes late of the first is let go")
+  viewer.hear(1, Drawn(1, Spot(0, 1.0), Err("cannot draw")))
+  assertEq(viewer.session.get.mistake, None)
+  viewer.hear(2, ready(4))
+  assertEq(viewer.title, "b.script – page 1 of 4")
+  viewer.does(OpenDocument)
+  assertEq(asked.dialogs.last.0, Some("/other"))
+  viewer.close()
+
+@test("a dialog that is dismissed changes nothing, and there is one at a time")
+dismissed()
+  val asked = Asked()
+  val viewer = asked.viewer()
+  asked.answer(viewer, Cancelled)
+  assertEq((viewer.title, asked.kept.length), ("Scriptura", 0))
+  viewer.open("/books/a.texish")
+  viewer.hear(1, ready(3))
+  viewer.does(Go(NextPage))
+  val before = viewer.session
+  asked.answer(viewer, Cancelled)
+  assertEq(viewer.session, before)
+  assert(not asked.kept(0).2.isClosed())
+  viewer.does(OpenDocument)
+  viewer.does(OpenDocument)
+  assertEq(asked.dialogs.length, 3)
+  viewer.close()
+
+@test("a dialog that cannot be shown is told in the window, until the reader does something else")
+notShown()
+  val asked = Asked()
+  val viewer = asked.viewer()
+  asked.answer(viewer, Failed("no panel"))
+  assertEq((viewer.title, asked.kept.length), ("Scriptura", 0))
+  viewer.open("/books/a.texish")
+  viewer.hear(1, ready(3))
+  asked.answer(viewer, Failed("no panel"))
+  val said = "The dialog to open a document could not be shown: no panel"
+  assertEq(viewer.session.get.notice, Some(said))
+  assertEq(viewer.title, "a.texish – page 1 of 3", "the document has no mistake")
+  viewer.does(Go(NextPage))
+  assertEq((viewer.session.get.notice, viewer.title), (None, "a.texish – page 2 of 3"))
+  viewer.close()
+
+@test("the files of the document that is chosen are watched, and those of the one before no longer, even while it is being typeset")
+watched()
+  val dir = fs.createTempDir("scriptura-viewer").ok.get
+  for name in ["slow", "a", "b"] do save(dir, name, "10")
+  val told = Channel[(int, News)]()
+  val began = Channel[unit](1)
+  val stopped = Channel[unit](1)
+  val asked = Buffer[DialogResult -> unit]()
+  val viewer = Viewer(
+    (name, number) ->
+      val again = Channel[unit]()
+      _ = spawn(() ->
+        keepTypeset(
+          name,
+          (notes, use) ->
+            if name.endsWith("slow")
+              // it goes on until it is ended
+              defer stopped.send(())
+              began.send(())
+              while true do sleep(millis(1))
+            pagesIn(dir, fs.fileName(name).get, notes, use),
+          again,
+          news -> told.send((number, news)),
+          every = millis(20),
+        ))
+      again,
+    (_, answer) -> asked += answer,
+  )
+  choose(name: string)
+    viewer.does(OpenDocument)
+    asked.last(Chosen([fs.join(dir, name)]))
+
+  // The next news that is not of a typesetting that begins.
+  nextOf() -> (int, News)
+    while true
+      select
+        told.receive() as Some(one) -> if not (one.1 is Working) then return one
+        after seconds(20) -> fail("nothing more is told")
+    fail("nothing more is told")
+
+  choose("slow")
+  _ = began.receive()
+  choose("a")
+  select
+    stopped.receive() -> ()
+    after seconds(20) -> fail("the first is still being typeset")
+  assertEq(nextOf().0, 2)
+  choose("b")
+  assertEq(nextOf().0, 3)
+  save(dir, "a", "20")
+  sleep(millis(300))
+  assert(told.tryReceive().isEmpty, "the one before is not watched")
+  save(dir, "b", "30")
+  assertEq(nextOf().0, 3)
+  viewer.close()
+  _ = fs.removeAll(dir)
+
+@test("in the window, the shortcut key asks for the system's dialog, whose failure is told there")
+systemDialog()
+  assert(setHint("SDL_VIDEO_DRIVER", "dummy"))
+  assert(setHint("SDL_FILE_DIALOG_DRIVER", "no-such-backend"))
+  val viewer = Viewer((_, _) -> Channel[unit](), askForDocument)
+  viewer.open("/books/a.texish")
+  viewer.hear(1, ready(1))
+  assertEq(viewer.session.get.notice, None)
+  frames(viewer, n ->
+    if n == 3 then key("O", if target.os == MacOS then CommandHeld else CtrlHeld)
+    if n == 8 then stop())
+  assert(viewer.session.get.notice.exists(_.startsWith("The dialog to open a document")))
+  viewer.close()

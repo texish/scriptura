@@ -1,11 +1,12 @@
 module tests.view
 
+import avin.process.{Linux, MacOS}
 import dev.avinlang.ui.{Key, Press}
 
 import scriptura.view.{
   ActualSize, CloseWindow, Command, FirstPage, FitPage, FitWidth, FullScreen, Go, LastPage,
-  LineDown, LineUp, NextPage, PreviousPage, ScreenDown, ScreenUp, TypesetAgain, ZoomIn, ZoomOut,
-  commandOf
+  LineDown, LineUp, NextPage, OpenDocument, PreviousPage, ScreenDown, ScreenUp, TypesetAgain,
+  ZoomIn, ZoomOut, commandOf
 }
 
 private pressed(
@@ -64,3 +65,16 @@ shortcuts()
   assertEq(pressed(Key.Typed("r"), cmd = true), None)
   assertEq(pressed(Key.Typed("p"), ctrl = true), None)
   assertEq(pressed(Key.Left, cmd = true), None)
+
+@test("the shortcut key with o opens a document: Command on a Mac, and Control elsewhere")
+openKey()
+  typed(ctrl: bool, cmd: bool, alt: bool = false) -> Press =
+    Press(Key.Typed("o"), false, ctrl, alt, cmd)
+  val (withControl, withCommand) = (typed(true, false), typed(false, true))
+  assertEq(commandOf(withCommand, os = MacOS), Some(OpenDocument))
+  assertEq(commandOf(withControl, os = MacOS), None)
+  assertEq(commandOf(withControl, os = Linux), Some(OpenDocument))
+  assertEq(commandOf(withCommand, os = Linux), None)
+  assertEq(commandOf(typed(true, false, alt = true), os = Linux), None)
+  assertEq(commandOf(typed(false, false)), None)
+  assertEq(commandOf(withCommand, true, MacOS), None, "held down it does it once")

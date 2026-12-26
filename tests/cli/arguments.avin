@@ -9,19 +9,24 @@ private asks(arguments: string*) -> Result[Request, Vector[string]] =
 
 @test("a file is shown on letter paper, or on what --paper says")
 shown()
-  assertEq(asks("a.texish"), Ok(Show("a.texish", (612.0, 792.0))))
+  assertEq(asks("a.texish"), Ok(Show(Some("a.texish"), (612.0, 792.0))))
   for line in [
     ["-p", "us-trade", "a"],
     ["a", "--paper", "us-trade"],
     ["-p=us-trade", "a"],
     ["--paper:us-trade", "a"],
   ]
-    assertEq(asks(line*), Ok(Show("a", (432.0, 648.0))), line.mkString(" "))
-  assertEq(asks("--", "--help"), Ok(Show("--help", (612.0, 792.0))))
+    assertEq(asks(line*), Ok(Show(Some("a"), (432.0, 648.0))), line.mkString(" "))
+  assertEq(asks("--", "--help"), Ok(Show(Some("--help"), (612.0, 792.0))))
+
+@test("without a file there is a window to open one in")
+withoutFile()
+  assertEq(asks(), Ok(Show(None, (612.0, 792.0))))
+  assertEq(asks("-p", "us-trade"), Ok(Show(None, (432.0, 648.0))))
+  assertEq(ran([]), (0, "", "", [None]))
 
 @test("everything wrong with a line is said, in its order")
 problems()
-  assertEq(asks(), Err(["no document is named"]))
   assertEq(
     asks("--bogus", "a", "b", "-p"),
     Err(["Unknown option --bogus", "Unknown argument 'b'", "Missing value after -p"]),
@@ -39,7 +44,7 @@ helpAndVersion()
   assertEq(asks("--version", "--bogus"), Ok(ShowVersion))
   assertEq(ran(["--version"]), (0, s"scriptura $version\n", "", []))
   assertEq(ran(["--help"]).1, help)
-  assert(help.startsWith(s"scriptura $version\nUsage: scriptura [options] <file>\n"))
+  assert(help.startsWith(s"scriptura $version\nUsage: scriptura [options] [<file>]\n"))
   assert(help.endsWith("  q, Escape                close the window\n"))
 
 @test("the version is that of the texish that is used")
@@ -50,10 +55,10 @@ sameVersion()
 private ran(
     arguments: Vector[string],
     outcome: Result[unit, string] = Ok(()),
-) -> (int, string, string, Vector[string])
+) -> (int, string, string, Vector[Option[string]])
   val out = StringWriter()
   val err = StringWriter()
-  val files = Buffer[string]()
+  val files = Buffer[Option[string]]()
   val state = run(arguments, text -> out.write(text), text -> err.write(text), (file, _) ->
     files += file
     outcome)
@@ -61,9 +66,9 @@ private ran(
 
 @test("the program shows the file it is given, and says why it cannot")
 running()
-  assertEq(ran(["a.texish"]), (0, "", "", ["a.texish"]))
-  assertEq(ran(["a"], Err("no screen")), (1, "", "scriptura: no screen\n", ["a"]))
+  assertEq(ran(["a.texish"]), (0, "", "", [Some("a.texish")]))
+  assertEq(ran(["a"], Err("no screen")), (1, "", "scriptura: no screen\n", [Some("a")]))
   assertEq(
-    ran([]),
-    (1, "", "Error: no document is named\nTry --help for more information.\n", []),
+    ran(["--bogus"]),
+    (1, "", "Error: Unknown option --bogus\nTry --help for more information.\n", []),
   )

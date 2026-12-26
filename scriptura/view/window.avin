@@ -2,42 +2,63 @@ module scriptura.view
 
 import avin.threads.{Channel, spawn}
 import avin.time.monotonic
-import dev.avinlang.ui.{App, app, density, inbox, repeating, run, windowSize}
+
+import dev.avinlang.ui.{
+  App, DialogResult, FileFilter, app, density, inbox, openFile, repeating, run, windowSize
+}
 
 // The window's size when it opens, in points.
 private val width = 820
 private val height = 1040
 
-// Opens a window on the document at `file`, which `typesetter` typesets, and shows it until the window is closed. An
-// `Err` says why there is no window.
-view(file: string, typesetter: Typesetter) -> Result[unit, string]
-  val again = Channel[unit]()
-  val desk = Desk(file, Room(real(width), real(height - barHeight)), again)
-  val news = inbox((told: News) -> desk.hear(told))
-  val tell: @sendable News -> unit = told -> _ = news.send(told)
-  _ = spawn(() -> keepTypeset(file, typesetter, again, tell))
-  val ran = run(windowOn(desk))
-  again.close()
-  desk.close()
+// Opens a window on the document at `file`, or one that invites its reader to open a document, and shows it until the
+// window is closed. `typesetterOf` answers what typesets the document in a file. An `Err` says why there is no window.
+view(file: Option[string], typesetterOf: string -> Typesetter) -> Result[unit, string]
+  var viewer: Option[Viewer] = None
+  val news = inbox((told: (int, News)) -> viewer.foreach(_.hear(told.0, told.1)))
+
+  keep(name: string, number: int) -> Channel[unit]
+    val again = Channel[unit]()
+    val typesetter = typesetterOf(name)
+    val tell: @sendable News -> unit = told -> _ = news.send((number, told))
+    _ = spawn(() -> keepTypeset(name, typesetter, again, tell))
+    again
+
+  val shown = Viewer(keep, askForDocument)
+  viewer = Some(shown)
+  file.foreach(shown.open)
+  val ran = run(windowOn(shown))
+  shown.close()
   ran
 
-// The window that shows what is on `desk` and tells it what the reader does.
-windowOn(desk: Desk) -> App = app(
-  desk.title,
+// What the dialog offers to open.
+private val documents: Vector[FileFilter] = [
+  FileFilter("texish documents", "texish;script"),
+  FileFilter("All files", "*"),
+]
+
+// Puts up the system's dialog to open a file, beginning in `folder`, and gives `answer` its result in a later frame.
+askForDocument(folder: Option[string], answer: DialogResult -> unit) =
+  // it is the `/` at the end that says it is a folder
+  openFile(answer, documents, folder.fold("", at -> if at.endsWith("/") then at else at + "/"))
+
+// The window that shows what `viewer` has and tells it what the reader does.
+windowOn(viewer: Viewer) -> App = app(
+  viewer.title,
   () ->
     val (across, down) = windowSize()
-    desk.fit(across, down, density())
-    windowView(desk.session, desk.image, desk.does),
+    viewer.fit(across, down, density())
+    viewer.view,
   width = width,
   height = height,
   onKey = press ->
     commandOf(press, repeating()) match
       Some(command) ->
-        desk.does(command)
+        viewer.does(command)
         true
       None -> false,
   onWheel = (right, down) ->
   // it tells how far the page goes, and the window goes the other way over it
-    desk.does(Go(Scroll(-right, -down, monotonic().toMillis)))
+    viewer.does(Go(Scroll(-right, -down, monotonic().toMillis)))
     true,
 )

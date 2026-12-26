@@ -16,3 +16,6 @@ Choices made while building, on the best judgement available, each open to chang
 | 2026-12-26 | It names texish by a commit until there is a release, and then by its version | a clone builds with nothing beside it |
 | 2026-12-26 | It has the version number of the texish it uses, and a test holds the two together | one number says which engine a window shows |
 | 2026-12-26 | Its command line takes a file, `--paper`, `--help` and `--version`, spelled as texish has them | it writes nothing, so what says how to write has no place |
+| 2026-12-26 | Each document that is opened gets a number, a desk and a thread of its own, and what the one before still tells is let go by its number | nothing of one document can reach another, and to change it is to close the one and begin the next |
+| 2026-12-26 | Why the dialog could not be shown is told where a mistake is, above it, until the reader does something other than turn the wheel | it is not about the document, so it does not make its title say "error", and does not hide what is wrong with it |
+| 2026-12-26 | Command-O is the Mac's and Control-O is for other systems, each only there | they are what every program there has |

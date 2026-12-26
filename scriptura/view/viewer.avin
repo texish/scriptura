@@ -1,0 +1,102 @@
+module scriptura.view
+
+import avin.fs
+import avin.threads.Channel
+
+import dev.avinlang.ui.{
+  Cancelled, Chosen, DialogResult, Failed, View, fullscreen, invalidate, setFullscreen, setTitle,
+  stop
+}
+
+// The document that the window shows, which its reader may change for another, or none. It belongs to the window's thread.
+//
+// `keep` begins to typeset the document in a file again and again, and what it tells is given to `hear` with the number it
+// was begun with, until the channel it answers is closed; what is sent on that has the document typeset again. `ask`
+// puts up the dialog in which a document is chosen, beginning in a folder where one is given, and gives its result to a
+// function, later. `desk` is what is shown at first.
+class Viewer(
+    keep: (string, int) -> Channel[unit],
+    ask: (Option[string], DialogResult -> unit) -> unit,
+    private var desk: Option[Desk] = None,
+)
+  // The document that is shown is the one opened as this number, and `again` is its channel.
+  private var opening = 0
+  private var again: Option[Channel[unit]] = None
+
+  // The file of the document that is shown.
+  private var file: Option[string] = None
+
+  // Whether the dialog is there, and why it was not where there is no document to say it below.
+  private var asking = false
+  private var failure: Option[string] = None
+
+  // The room for a page in the window as it is.
+  private var space = Room(real(width), real(height - barHeight))
+
+  // Shows the document at `name` from its first page, in place of the one that is shown. That is watched no longer, and
+  // where it is still being typeset, that ends.
+  open(name: string)
+    close()
+    opening += 1
+    val channel = keep(name, opening)
+    again = Some(channel)
+    file = Some(name)
+    failure = None
+    desk = Some(Desk(name, space, channel))
+    _ = setTitle(title)
+    invalidate()
+
+  // Takes what is told of the document opened as `number`. What comes late of one before is let go.
+  hear(number: int, news: News) = (desk, news) match
+    (Some(shown), _) if number == opening -> shown.hear(news)
+    (_, Drawn(_, _, Ok(image))) -> image.close()
+    _ -> ()
+
+  does(command: Command) = (command, desk) match
+    (OpenDocument, _) ->
+      if not asking
+        asking = true
+        ask(folder, answered)
+    (_, Some(shown)) -> shown.does(command)
+    (FullScreen, None) -> _ = setFullscreen(not fullscreen())
+    (CloseWindow, None) -> stop()
+    _ -> ()
+
+  // The window has this size, in points, and this many device pixels to one.
+  fit(across: int, down: int, density: real)
+    if across > 0 and down > barHeight
+      space = Room(real(across), real(down - barHeight), density)
+    desk.foreach(_.fit(across, down, density))
+
+  title -> string = desk.fold("Scriptura", _.title)
+
+  // What the window shows.
+  view -> View = desk match
+    Some(shown) -> windowView(shown.session, shown.image, does)
+    None -> invitationView(failure, does)
+
+  // The document being read, where there is one.
+  session -> Option[Session] = desk.map(_.session)
+
+  // Ends what is done for the document that is shown.
+  close()
+    again.foreach(_.close())
+    again = None
+    desk.foreach(_.close())
+
+  // The folder of the document that is shown.
+  private folder -> Option[string] = file.flatMap(name -> fs.absolute(name).ok).flatMap(fs.parent)
+
+  // Takes the result of the dialog.
+  private answered(result: DialogResult)
+    asking = false
+    result match
+      Chosen(files) -> files.headOption.foreach(open)
+      Cancelled -> ()
+      Failed(why) ->
+        val said = s"The dialog to open a document could not be shown: $why"
+        desk match
+          Some(shown) -> shown.notice(said)
+          None ->
+            failure = Some(said)
+            invalidate()

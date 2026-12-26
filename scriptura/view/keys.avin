@@ -1,5 +1,7 @@
 module scriptura.view
 
+import avin.process.{MacOS, Os}
+import avin.target
 import dev.avinlang.ui.{Key, Press}
 
 // What a key does.
@@ -9,16 +11,19 @@ data Command
   FullScreen
   CloseWindow
 
+  // To choose another document.
+  OpenDocument
+
   // A tap on the page, or beside it, at a point of its room, in points of the screen.
   Tap(across: real, down: real)
 
 // What `press` asks for, if anything. The shortcut key, Command on a Mac and Control elsewhere, may be held with
 // the signs that change the size. A key held down, which is told again and again, is `repeated`: it goes on moving and
-// zooming, and does nothing else twice.
-commandOf(press: Press, repeated: bool = false) -> Option[Command] =
-  commandOnce(press).filter(command -> not repeated or command is Go(_))
+// zooming, and does nothing else twice. With `o` the shortcut key must be the one of the system `os`.
+commandOf(press: Press, repeated: bool = false, os: Os = target.os) -> Option[Command] =
+  commandOnce(press, os).filter(command -> not repeated or command is Go(_))
 
-private commandOnce(press: Press) -> Option[Command]
+private commandOnce(press: Press, os: Os) -> Option[Command]
   val held = press.cmd or press.ctrl
   press.key match
     Key.Right | Key.PageDown | Key.Left | Key.PageUp | Key.Up | Key.Down if held or press.alt ->
@@ -32,6 +37,9 @@ private commandOnce(press: Press) -> Option[Command]
     Key.Home -> Some(Go(FirstPage))
     Key.End -> Some(Go(LastPage))
     Key.Escape -> Some(CloseWindow)
+    Key.Typed("o") ->
+      val shortcut = if os == MacOS then press.cmd else press.ctrl
+      if shortcut and not press.alt then Some(OpenDocument) else None
     Key.Typed(text) -> typed(text, held, press.shift)
     _ -> None
 

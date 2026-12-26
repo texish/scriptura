@@ -29,7 +29,7 @@ import texish.render.{PageImage, drawImage, linksOf, pointsPerInch}
 import texish.typeset.TypesetDocument
 
 import scriptura.view.{
-  ActualSize, Desk, Drawn, Edition, FitWidth, Go, LastPage, News, Ready, Room, Scaled, Spot,
+  ActualSize, Desk, Drawn, Edition, FitWidth, Go, LastPage, News, Ready, Room, Scaled, Spot, Viewer,
   WholePage, WholeWidth, ZoomIn, ZoomOut, barHeight, deskColor, keepTypeset, windowOn, windowView
 }
 
@@ -102,8 +102,14 @@ private pointer(x: real, y: real, down: bool) =
 // The room of the page in a window as it opens.
 private val opening = Room(820.0, real(1040 - barHeight))
 
+// What the window shows, for a document that is on `desk`.
+private showing(desk: Desk) -> Viewer = Viewer((_, _) -> Channel[unit](), (_, _) -> (), Some(desk))
+
 // Runs the window on `desk`, with `script` told the number of every frame before it is drawn, until that stops it.
-private frames(desk: Desk, script: int -> unit)
+private frames(desk: Desk, script: int -> unit) = frames(showing(desk), script)
+
+// The same for what `viewer` has.
+private frames(viewer: Viewer, script: int -> unit)
   assert(setHint("SDL_VIDEO_DRIVER", "dummy"))
   var ticks: Option[Inbox[int, unit]] = None
   var open = true
@@ -112,7 +118,7 @@ private frames(desk: Desk, script: int -> unit)
       script(n)
       _ = ticks.get.send(n + 1)))
   _ = ticks.get.send(1)
-  val ran = run(windowOn(desk))
+  val ran = run(windowOn(viewer))
   open = false
   assertEq(ran, Ok(()))
 

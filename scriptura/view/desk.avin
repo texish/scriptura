@@ -40,11 +40,21 @@ class Desk(file: string, space: Room, again: Channel[unit], limit: long = mostBy
     val now = Room(real(width), real(height - barHeight), density)
     if width > 0 and height > barHeight and now != session.space then settle(session.resized(now))
 
-  does(command: Command) = command match
+  // Tells the reader something that is not about the document, until they do something else than turn the wheel.
+  notice(text: string) = show(session.noticed(Some(text)))
+
+  // Does what is asked of the document that is shown. To open another is not the desk's to do.
+  does(command: Command)
+    if session.notice.isDefined and not (command is Go(Scroll(_, _, _))) then
+      show(session.noticed(None))
+    carryOut(command)
+
+  private carryOut(command: Command) = command match
     Go(move) -> show(session.after(move))
     TypesetAgain -> again.send(())
     FullScreen -> _ = setFullscreen(not fullscreen())
     CloseWindow -> stop()
+    OpenDocument -> ()
     Tap(across, down) -> linkAt(across, down).foreach(link ->
       show(session.after(Visit(link.page, link.down))))
 

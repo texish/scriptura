@@ -3,7 +3,8 @@ module tests.view
 import dev.avinlang.ui.{Rect, recorder, render, snapshot, tap}
 
 import scriptura.view.{
-  Command, FitWidth, Go, NextPage, PreviousPage, Room, Session, ZoomIn, ZoomOut, windowView
+  Command, FitWidth, Go, NextPage, OpenDocument, PreviousPage, Room, Session, ZoomIn, ZoomOut,
+  invitationView, windowView
 }
 
 private val screen = Rect(0, 0, 820, 700)
@@ -55,3 +56,16 @@ buttons()
       name,
     )
     assertEq(done.toVector, [Go(move)], name)
+  val done = Buffer[Command]()
+  assert(tap(windowView(opened(), None, command -> done += command), "open", screen).isOk)
+  assertEq(done.toVector, [OpenDocument])
+
+@test("without a document the window invites its reader to open one, and says why that failed")
+invitation()
+  val done = Buffer[Command]()
+  val inviting = invitationView(None, command -> done += command)
+  assert(snapshot(inviting, recorder(), screen).dump() contains "Open a texish document")
+  assert(tap(inviting, "open", screen).isOk)
+  assertEq(done.toVector, [OpenDocument])
+  val failed = snapshot(invitationView(Some("no dialog"), _ -> ()), recorder(), screen).dump()
+  assert(failed contains "no dialog", failed)

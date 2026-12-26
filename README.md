@@ -12,6 +12,9 @@ opens a window on the document and writes nothing. It is typeset again whenever 
 keeps your place. A mistake in it is told below the page and on standard error, and the pages stay as they last were until
 it is mended. Warnings are on standard error alone.
 
+`scriptura` without a file opens a window with a button to open a document. In any window, the button **Open…**, or
+Command-O on a Mac and Control-O elsewhere, asks for another document, which takes the place of the one that is shown.
+
 The page is drawn at the density of the screen and follows the window's size. The wheel or a trackpad goes over a page
 larger than the window and turns it at its end, and a tap on a link within the document goes to its place. The arrow keys
 turn the pages, `p` fits the page to the window and `w` its width, `+` and `-` change its size, and `q` closes the window.
