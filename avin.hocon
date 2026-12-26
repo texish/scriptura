@@ -1,12 +1,12 @@
 package {
   name = "scriptura"
   version = "0.0.1"
-  avin = "0.0.85"
+  avin = "0.0.86"
   description = "A window for texish documents: the pages as you write them"
 }
 
 dependencies {
-  texish { git = "github.com/texish/texish", rev = "840536774384704176fcbccba9cb5067b7319715" }
+  texish { git = "github.com/texish/texish", rev = "c0dcf39b0f678089d8ae32ca036df89fc58a1879" }
   ui { git = "github.com/avin-lang/ui", version = "0.0.13" }
 
   // The tests read the frames that the window has drawn.
