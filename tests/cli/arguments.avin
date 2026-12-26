@@ -1,0 +1,69 @@
+module tests.cli
+
+import avin.package.version
+import scriptura.cli.{Request, Show, ShowHelp, ShowVersion, help, readArguments, run}
+import texish.cli.{version as engineVersion}
+
+private asks(arguments: string*) -> Result[Request, Vector[string]] =
+  readArguments(arguments.toVector)
+
+@test("a file is shown on letter paper, or on what --paper says")
+shown()
+  assertEq(asks("a.texish"), Ok(Show("a.texish", (612.0, 792.0))))
+  for line in [
+    ["-p", "us-trade", "a"],
+    ["a", "--paper", "us-trade"],
+    ["-p=us-trade", "a"],
+    ["--paper:us-trade", "a"],
+  ]
+    assertEq(asks(line*), Ok(Show("a", (432.0, 648.0))), line.mkString(" "))
+  assertEq(asks("--", "--help"), Ok(Show("--help", (612.0, 792.0))))
+
+@test("everything wrong with a line is said, in its order")
+problems()
+  assertEq(asks(), Err(["no document is named"]))
+  assertEq(
+    asks("--bogus", "a", "b", "-p"),
+    Err(["Unknown option --bogus", "Unknown argument 'b'", "Missing value after -p"]),
+  )
+  assertEq(asks("-p", "a4", "--paper=a5", "a"), Err(["Unknown option --paper=a5"]))
+  assertEq(
+    asks("-"),
+    Err(["the document must be in a file, for it is typeset again when that is saved"]),
+  )
+  assert(asks("-p", "quarto", "a").err.get.head.startsWith("paper size must be one of letter, "))
+
+@test("the help and the version are given whatever is wrong before them")
+helpAndVersion()
+  assertEq(asks("--bogus", "--help"), Ok(ShowHelp))
+  assertEq(asks("--version", "--bogus"), Ok(ShowVersion))
+  assertEq(ran(["--version"]), (0, s"scriptura $version\n", "", []))
+  assertEq(ran(["--help"]).1, help)
+  assert(help.startsWith(s"scriptura $version\nUsage: scriptura [options] <file>\n"))
+  assert(help.endsWith("  q, Escape                close the window\n"))
+
+@test("the version is that of the texish that is used")
+sameVersion()
+  assertEq(version, engineVersion)
+
+// What a run came to: its status, what it wrote, and the files that were shown.
+private ran(
+    arguments: Vector[string],
+    outcome: Result[unit, string] = Ok(()),
+) -> (int, string, string, Vector[string])
+  val out = StringWriter()
+  val err = StringWriter()
+  val files = Buffer[string]()
+  val state = run(arguments, text -> out.write(text), text -> err.write(text), (file, _) ->
+    files += file
+    outcome)
+  (state, out.text, err.text, files.toVector)
+
+@test("the program shows the file it is given, and says why it cannot")
+running()
+  assertEq(ran(["a.texish"]), (0, "", "", ["a.texish"]))
+  assertEq(ran(["a"], Err("no screen")), (1, "", "scriptura: no screen\n", ["a"]))
+  assertEq(
+    ran([]),
+    (1, "", "Error: no document is named\nTry --help for more information.\n", []),
+  )

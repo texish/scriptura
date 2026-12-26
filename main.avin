@@ -1,0 +1,4 @@
+import scriptura.cli.{run, showDocument}
+
+main(args: Vector[string]) -> int =
+  run(args, text -> print(text), text -> eprint(text), showDocument)

@@ -1,0 +1,73 @@
+module tests.cli
+
+import avin.fs
+import scriptura.cli.typesetNoting
+import scriptura.view.{FileNotes, stampOf}
+import texish.Photographs
+
+// An installation with the two faces that a plain document needs.
+private installation(dir: string) -> string
+  for (name, from) in [
+    ("LatinModernRoman/lmroman10-regular.otf", "lmroman10-regular.otf"),
+    ("LatinModernMono/lmmono10-regular.otf", "lmmono10-regular.otf"),
+  ]
+    val face = fs.readBytes(s"tests/fonts/$from").ok.get
+    assert(fs.writeBytes(s"$dir/tree/fonts/$name", face, createParents = true).isOk)
+  s"$dir/tree"
+
+// What typesetting the text `source` came to: the sizes of its pages, or what is wrong, what was said, and the files that
+// were noted. The document is `doc.texish` in `dir`.
+private typeset(
+    dir: string,
+    source: string,
+) -> (Result[Vector[(real, real)], string], string, FileNotes)
+  val file = s"$dir/doc.texish"
+  assert(fs.writeText(file, source).isOk)
+  val said = StringWriter()
+  val notes = FileNotes()
+  var pages: Vector[(real, real)] = []
+  val done = typesetNoting(
+    file,
+    (432.0, 648.0),
+    [installation(dir)],
+    Photographs(0),
+    text -> said.write(text),
+    notes,
+    document -> pages = document.pages,
+  )
+  (done.map(_ -> pages), said.text, notes)
+
+private inDirectory(body: string -> unit)
+  val dir = fs.createTempDir("scriptura").ok.get
+  defer
+    _ = fs.removeAll(dir)
+  body(dir)
+
+@test("a document is typeset by the engine, and what it says and is warned of is told")
+sound()
+  inDirectory(dir ->
+    val (pages, said, notes) = typeset(dir, raw"\message{hello}\warning{odd}one\newpage two")
+    assertEq(pages, Ok([(432.0, 648.0), (432.0, 648.0)]))
+    assert(said.startsWith(s"hello\nWarning: $dir/doc.texish: odd (line 1, column 16):"), said)
+    assertEq(notes.stamps(s"$dir/doc.texish"), stampOf(s"$dir/doc.texish")))
+
+@test("a mistake is told, and the files that the document reads or misses are noted")
+mistaken()
+  inDirectory(dir ->
+    assert(fs.writeText(s"$dir/part.texish", raw"\include{missing.texish}").isOk)
+    val (pages, said, notes) = typeset(dir, raw"\include{part.texish}")
+    assertEq(said, s"scriptura: ${pages.err.get}\n")
+    assert(notes.stamps(s"$dir/part.texish").isDefined)
+    assertEq(notes.stamps(s"$dir/missing.texish"), None))
+
+@test("a document without pages, and one that is not there, are mistakes")
+nothing()
+  inDirectory(dir ->
+    assertEq(typeset(dir, "").0, Err("the document has no pages"))
+    val missing = s"$dir/none.texish"
+    val notes = FileNotes()
+    assertEq(
+      typesetNoting(missing, (432.0, 648.0), [], Photographs(0), _ -> (), notes, _ -> ()),
+      Err(s"file '$missing' not found"),
+    )
+    assertEq(notes.stamps, Map((missing, None)), "it is seen when it is made"))

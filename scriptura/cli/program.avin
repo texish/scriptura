@@ -1,0 +1,70 @@
+module scriptura.cli
+
+import avin.package.version
+import scriptura.view.{FileNotes, view}
+import texish.{Document, Photographs, installation, noPages, readDocument, setDocument}
+
+// Runs the program with `arguments`, and answers its exit status: 0 when all was done, 1 otherwise. `say` writes to
+// standard output and `complain` to standard error. `show` shows the document in a file, on paper of a width and height,
+// until its reader has done with it, and answers why it cannot be shown.
+run(
+    arguments: Vector[string],
+    say: string -> unit,
+    complain: string -> unit,
+    show: (string, (real, real)) -> Result[unit, string],
+) -> int = readArguments(arguments) match
+  Ok(ShowHelp) ->
+    say(help)
+    0
+  Ok(ShowVersion) ->
+    say(s"scriptura $version\n")
+    0
+  Ok(Show(file, paper)) ->
+    show(file, paper) match
+      Ok(_) -> 0
+      Err(message) ->
+        complain(s"scriptura: $message\n")
+        1
+  Err(problems) ->
+    for problem in problems do complain(s"Error: $problem\n")
+    complain("Try --help for more information.\n")
+    1
+
+// Shows the document at `file` in a window until that is closed.
+showDocument(file: string, paper: (real, real)) -> Result[unit, string]
+  val installed = installation()
+  val photographs = Photographs(mostPhotographBytes)
+  view(file, (notes, use) ->
+    typesetNoting(file, paper, installed, photographs, text -> eprint(text), notes, use))
+
+// The most bytes of decoded photographs that a window keeps from one typesetting of its document to the next.
+private val mostPhotographBytes: long = 268435456
+
+// Typesets the document at `file`, noting the files that are read, and gives it to `use`. What the document says and what
+// is wrong with it go to `complain` as well.
+typesetNoting(
+    file: string,
+    paper: (real, real),
+    installed: Vector[string],
+    photographs: Photographs,
+    complain: string -> unit,
+    notes: FileNotes,
+    use: Document -> unit,
+) -> Result[unit, string]
+  notes.note(file)
+  val done = readDocument(file).flatMap(source ->
+    setDocument(
+      source,
+      Some(file),
+      installed,
+      report ->
+        for message in report.messages do complain(message + "\n")
+        for warning in report.warnings do complain(s"Warning: $warning\n")
+        report.document.flatMap(document ->
+          if document.pages.isEmpty then Err(noPages) else Ok(use(document))),
+      paper = paper,
+      photographs = photographs,
+      reading = path -> notes.note(path),
+    ))
+  if done is Err(message) then complain(s"scriptura: $message\n")
+  done

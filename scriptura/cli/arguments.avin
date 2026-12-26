@@ -1,0 +1,78 @@
+module scriptura.cli
+
+import avin.package.version
+import texish.{letter, readPaper}
+
+// What the command line asks for.
+data Request
+  // To show the document at `file`, on paper of this width and height in points where it does not say.
+  Show(file: string, paper: (real, real) = letter)
+  ShowHelp
+  ShowVersion
+
+// Whether `argument` is the option `name`, alone or with a value after `=` or `:`.
+private isOption(argument: string, name: string) -> bool =
+  argument == name or argument.startsWith(name + "=") or argument.startsWith(name + ":")
+
+// Reads the arguments of the program: what they ask for, or each thing wrong with them, in the order they stand. The help
+// and the version are given whatever is wrong before them. The value of an option is the next argument, or what follows a
+// `=` or a `:`. All after `--` are files.
+readArguments(arguments: Vector[string]) -> Result[Request, Vector[string]]
+  val problems = Buffer[string]()
+  var file: Option[string] = None
+  var paper: Option[(real, real)] = None
+  var filesOnly = false
+  var i = 0
+  while i < arguments.length
+    val argument = arguments(i)
+    i += 1
+    if filesOnly or argument == "-" or not argument.startsWith("-")
+      if argument == "-"
+        problems += "the document must be in a file, for it is typeset again when that is saved"
+      else if file.isEmpty then file = Some(argument)
+      else problems += s"Unknown argument '$argument'"
+    else if argument == "--" then filesOnly = true
+    else if argument == "--help" then return Ok(ShowHelp)
+    else if argument == "--version" then return Ok(ShowVersion)
+    else
+      ["-p", "--paper"].find(name -> isOption(argument, name)) match
+        Some(name) if paper.isEmpty ->
+          val value =
+            if argument != name then Some(argument.drop(name.charCount + 1))
+            else
+              i += 1
+              arguments.lift(i - 1)
+          value match
+            None -> problems += s"Missing value after $name"
+            Some(text) ->
+              readPaper(text) match
+                Ok(size) -> paper = Some(size)
+                Err(problem) -> problems += problem
+        _ -> problems += s"Unknown option $argument"
+  if file.isEmpty and problems.isEmpty then problems += "no document is named"
+  file match
+    Some(name) if problems.isEmpty -> Ok(Show(name, paper.getOrElse(letter)))
+    _ -> Err(problems.toVector)
+
+// What `--help` prints.
+val help: string = s"scriptura $version\n" + raw"""
+  Usage: scriptura [options] <file>
+
+    <file>                   the texish document to show, typeset again whenever it, or a file it reads, is saved
+    -p, --paper <name | WxH>
+                             paper size, where the document does not say (default: letter)
+    --help                   prints this usage text
+    --version                prints the current version
+
+  Keys in the window:
+
+    Left, Right              previous page, next page
+    Up, Down, Page Up, Page Down, Shift-Space, Space
+                             move over a page higher than the window, and on to the page beyond it
+    Home, End                first page, last page
+    p, w                     fit the page, or its width, to the window
+    +, -, 0                  larger, smaller, actual size; also with Cmd or Ctrl
+    r                        typeset again
+    f                        full screen
+    q, Escape                close the window
+  """
